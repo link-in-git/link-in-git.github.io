@@ -1,0 +1,46 @@
+name: Zen Articles
+
+on:
+  schedule:
+    - cron: "0 16 * * *"     # 16:00 UTC = 19:00 МСК (прайм-тайм)
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+      GEMINI_PROXY: ""
+      CF_ACCOUNT_ID: ${{ secrets.CF_ACCOUNT_ID }}
+      CF_API_TOKEN: ${{ secrets.CF_API_TOKEN }}
+      ZEN_VERIFY_META: ${{ secrets.ZEN_VERIFY_META }}
+      N_ARTICLES: "1"
+      SITE_URL: https://${{ github.repository_owner }}.github.io/${{ github.event.repository.name }}/
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - run: pip install requests pillow
+      - run: python zen_generator.py
+      - name: Commit content
+        run: |
+          git config --global user.email "bot@local"
+          git config --global user.name "bot"
+          git add data site drafts || true
+          if git diff --staged --quiet; then
+            echo "no changes"
+          else
+            git commit -m "zen articles" || true
+            git pull --rebase origin "${{ github.ref_name }}" || true
+            git push origin HEAD:"${{ github.ref_name }}" || true
+          fi
+      - name: Deploy Pages
+        uses: peaceiris/action-gh-pages@v3
+        with:
+          github_token: ${{ secrets.GITHUB_TOKEN }}
+          publish_dir: ./site
