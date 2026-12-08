@@ -6,6 +6,8 @@ import json
 import re
 import io
 import base64
+import sys
+import traceback
 import unicodedata
 from datetime import datetime, timezone
 from email.utils import format_datetime
@@ -17,7 +19,7 @@ GEMINI_MODELS = ["gemini-flash-latest", "gemini-flash-lite-latest", "gemini-2.5-
 GEMINI_IMAGE_MODEL = os.getenv("GEMINI_IMAGE_MODEL", "gemini-2.5-flash-image")
 CF_ACCOUNT_ID = os.getenv("CF_ACCOUNT_ID", "")
 CF_API_TOKEN = os.getenv("CF_API_TOKEN", "")
-SITE_URL = os.getenv("SITE_URL", "https://link-in-git.github.io/").rstrip("/") + "/"
+SITE_URL = os.getenv("SITE_URL", "https://link-in-git.github.io/zen-money/").rstrip("/") + "/"
 ZEN_VERIFY = os.getenv("ZEN_VERIFY_META", "")
 N_ARTICLES = int(os.getenv("N_ARTICLES", "1"))
 DATA_DIR = "data"
@@ -57,7 +59,7 @@ SUBTOPICS = {
                "домашний интернет vs мобильный"],
 }
 
-PROMPT_TEMPLATE = """Ты — автор канала Дзен «Деньги и практичная жизнь». Пиши статью, которую дочитывают, комментируют и ради которой подписываются.
+PROMPT_TEMPLATE = """Ты — автор канала Дзен «Деньги по-домашнему». Пиши статью, которую дочитывают, комментируют и ради которой подписываются.
 РУБРИКА: __RUBRIC__
 УГОЛ ТЕМЫ (конкретный, не общий): __ANGLE__
 ТРЕБОВАНИЯ:
@@ -266,13 +268,17 @@ def img_cf(prompt):
 
 
 def make_hero(topic, path):
-    p = HERO_PROMPT.replace("__TOPIC__", topic)
-    im = img_gemini(p) or img_cf(p)
-    if im is None:
+    try:
+        p = HERO_PROMPT.replace("__TOPIC__", topic)
+        im = img_gemini(p) or img_cf(p)
+        if im is None:
+            return False
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        im.save(path, format="JPEG", quality=90)
+        return True
+    except Exception as e:
+        print("hero err", e)
         return False
-    os.makedirs(os.path.dirname(path), exist_ok=True)
-    im.save(path, format="JPEG", quality=90)
-    return True
 
 
 def pick_angle(rubric_id, arts):
@@ -353,7 +359,7 @@ def rebuild_site(arts):
                      + "<content:encoded><![CDATA[" + inner + "]]></content:encoded></item>")
     rss = ("<?xml version='1.0' encoding='UTF-8'?>"
            "<rss version='2.0' xmlns:content='http://purl.org/rss/1.0/modules/content/' xmlns:atom='http://www.w3.org/2005/Atom'>"
-           "<channel><title>Деньги и практичная жизнь</title><link>" + SITE_URL + "</link>"
+           "<channel><title>Деньги по-домашнему</title><link>" + SITE_URL + "</link>"
            "<description>Практичные разборы денег и быта</description>"
            "<atom:link href='" + SITE_URL + "rss.xml' rel='self' type='application/rss+xml'/>"
            + "".join(items) + "</channel></rss>")
@@ -361,9 +367,22 @@ def rebuild_site(arts):
         f.write(rss)
     listing = "".join("<li><a href='articles/" + a["file"] + "'>" + a["title"] + "</a></li>" for a in reversed(arts))
     with open(SITE_DIR + "/index.html", "w", encoding="utf-8") as f:
-        f.write("<!doctype html><html><head><meta charset='utf-8'>" + ZEN_VERIFY + "<title>Деньги и практичная жизнь</title></head><body>"
-                "<h1>Деньги и практичная жизнь</h1><ul>" + listing + "</ul>"
+        f.write("<!doctype html><html><head><meta charset='utf-8'>" + ZEN_VERIFY + "<title>Деньги по-домашнему</title></head><body>"
+                "<h1>Деньги по-домашнему</h1><ul>" + listing + "</ul>"
                 "<p><a href='rss.xml'>RSS</a></p></body></html>")
+
+
+def load_arts():
+    path = DATA_DIR + "/articles.json"
+    if not os.path.exists(path):
+        return []
+    try:
+        with open(path, "r", encoding="utf-8") as f:
+            data = json.load(f)
+        return data if isinstance(data, list) else []
+    except Exception as e:
+        print("WARN: articles.json повреждён, начинаю с нуля:", e)
+        return []
 
 
 def main():
@@ -372,11 +391,7 @@ def main():
     os.makedirs(SITE_DIR, exist_ok=True)
     os.makedirs(SITE_DIR + "/articles", exist_ok=True)
     os.makedirs(SITE_DIR + "/img", exist_ok=True)
-    path = DATA_DIR + "/articles.json"
-    arts = []
-    if os.path.exists(path):
-        with open(path, "r", encoding="utf-8") as f:
-            arts = json.load(f)
+    arts = load_arts()
     for a in arts:
         a.setdefault("fp", _fp(a.get("title", ""), a.get("lead", ""), a.get("body", "")))
     plan = []
@@ -384,33 +399,47 @@ def main():
         idx = len(arts) + 1
         rubric = RUBRICS[(idx - 1) % len(RUBRICS)]
         day, hour = SCHEDULE[(idx - 1) % len(SCHEDULE)]
-        a = generate(rubric, arts)
-        if not a:
-            print("skip", idx, "no unique article")
+        try:
+            a = generate(rubric, arts)
+            if not a:
+                print("skip", idx, "no unique article")
+                continue
+            slug = re.sub(r"[^a-z0-9]+", "-", a["title"].lower())[:40].strip("-") or ("art-" + str(idx))
+            fname = f"{idx:02d}_{slug}.html"
+            imgname = f"{idx:02d}_{slug}.jpg"
+            has_img = make_hero(rubric["name"] + ": " + a["angle"], SITE_DIR + "/img/" + imgname)
+            a.update({"idx": idx, "file": fname, "img": imgname if has_img else "",
+                      "pub": format_datetime(datetime.now(timezone.utc))})
+            with open(SITE_DIR + "/articles/" + fname, "w", encoding="utf-8") as f:
+                f.write(page_html(a, "../img/" + imgname if has_img else ""))
+            md = ("# " + a["title"] + "\n\n" + a["lead"] + "\n\n" + a["body"]
+                  + "\n\n## Бонус\n\n" + a["bonus"] + "\n\n**" + a["question"] + "**\n\n" + a["hook"] + "\n")
+            with open(DRAFT_DIR + f"/{idx:02d}_{slug}.md", "w", encoding="utf-8") as f:
+                f.write(md)
+            arts.append(a)
+            plan.append({"file": fname, "title": a["title"], "day": day, "hour_msk": hour})
+            print("OK", idx, a["title"], "| угол:", a["angle"])
+        except Exception as e:
+            print("ARTICLE FAIL", idx, e)
+            traceback.print_exc()
             continue
-        slug = re.sub(r"[^a-z0-9]+", "-", a["title"].lower())[:40].strip("-") or ("art-" + str(idx))
-        fname = f"{idx:02d}_{slug}.html"
-        imgname = f"{idx:02d}_{slug}.jpg"
-        has_img = make_hero(rubric["name"] + ": " + a["angle"], SITE_DIR + "/img/" + imgname)
-        a.update({"idx": idx, "file": fname, "img": imgname if has_img else "",
-                  "pub": format_datetime(datetime.now(timezone.utc))})
-        with open(SITE_DIR + "/articles/" + fname, "w", encoding="utf-8") as f:
-            f.write(page_html(a, "../img/" + imgname if has_img else ""))
-        md = ("# " + a["title"] + "\n\n" + a["lead"] + "\n\n" + a["body"]
-              + "\n\n## Бонус\n\n" + a["bonus"] + "\n\n**" + a["question"] + "**\n\n" + a["hook"] + "\n")
-        with open(DRAFT_DIR + f"/{idx:02d}_{slug}.md", "w", encoding="utf-8") as f:
-            f.write(md)
-        arts.append(a)
-        plan.append({"file": fname, "title": a["title"], "day": day, "hour_msk": hour})
-        print("OK", idx, a["title"], "| угол:", a["angle"])
         time.sleep(2)
-    with open(path, "w", encoding="utf-8") as f:
-        json.dump(arts, f, ensure_ascii=False)
-    rebuild_site(arts)
-    with open(DRAFT_DIR + "/plan.json", "w", encoding="utf-8") as f:
-        json.dump(plan, f, ensure_ascii=False, indent=2)
+    try:
+        with open(DATA_DIR + "/articles.json", "w", encoding="utf-8") as f:
+            json.dump(arts, f, ensure_ascii=False)
+        rebuild_site(arts)
+        with open(DRAFT_DIR + "/plan.json", "w", encoding="utf-8") as f:
+            json.dump(plan, f, ensure_ascii=False, indent=2)
+    except Exception as e:
+        print("SITE FAIL", e)
+        traceback.print_exc()
     print("Готово. Всего статей:", len(arts))
 
 
 if __name__ == "__main__":
-    main()
+    try:
+        main()
+    except Exception as e:
+        print("FATAL", e)
+        traceback.print_exc()
+        sys.exit(1)
