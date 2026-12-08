@@ -336,6 +336,9 @@ def page_html(a, img_rel):
 
 def rebuild_site(arts):
     os.makedirs(SITE_DIR + "/articles", exist_ok=True)
+    os.makedirs(SITE_DIR + "/img", exist_ok=True)
+    with open(SITE_DIR + "/.nojekyll", "w") as f:
+        f.write("")
     items = []
     for a in arts:
         link = SITE_URL + "articles/" + a["file"]
@@ -366,6 +369,9 @@ def rebuild_site(arts):
 def main():
     os.makedirs(DATA_DIR, exist_ok=True)
     os.makedirs(DRAFT_DIR, exist_ok=True)
+    os.makedirs(SITE_DIR, exist_ok=True)
+    os.makedirs(SITE_DIR + "/articles", exist_ok=True)
+    os.makedirs(SITE_DIR + "/img", exist_ok=True)
     path = DATA_DIR + "/articles.json"
     arts = []
     if os.path.exists(path):
