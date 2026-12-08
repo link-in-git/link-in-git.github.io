@@ -19,14 +19,17 @@ jobs:
       CF_API_TOKEN: ${{ secrets.CF_API_TOKEN }}
       ZEN_VERIFY_META: ${{ secrets.ZEN_VERIFY_META }}
       N_ARTICLES: "1"
-      SITE_URL: https://link-in-git.github.io/
+      SITE_URL: https://link-in-git.github.io/zen-money/
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
           python-version: "3.11"
       - run: pip install requests pillow
-      - run: python zen_generator.py
+      - name: Compile check
+        run: python -m py_compile zen_generator.py
+      - name: Generate
+        run: python zen_generator.py || echo "::warning::генератор завершился с ошибкой — смотри лог выше, коммит всё равно выполнится"
       - name: Commit content
         run: |
           git config --global user.email "bot@local"
@@ -36,6 +39,12 @@ jobs:
             echo "no changes"
           else
             git commit -m "zen articles" || true
-            git pull --rebase origin "${{ github.ref_name }}" || true
-            git push origin HEAD:"${{ github.ref_name }}" || true
+            for i in 1 2 3; do
+              git pull --rebase origin "${{ github.ref_name }}" || true
+              if git push origin HEAD:"${{ github.ref_name }}"; then
+                echo "pushed"
+                break
+              fi
+              sleep 5
+            done
           fi
