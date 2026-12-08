@@ -17,11 +17,11 @@ GEMINI_MODELS = ["gemini-flash-latest", "gemini-flash-lite-latest", "gemini-2.5-
 GEMINI_IMAGE_MODEL = os.getenv("GEMINI_IMAGE_MODEL", "gemini-2.5-flash-image")
 CF_ACCOUNT_ID = os.getenv("CF_ACCOUNT_ID", "")
 CF_API_TOKEN = os.getenv("CF_API_TOKEN", "")
-SITE_URL = os.getenv("SITE_URL", "https://example.github.io/zen/").rstrip("/") + "/"
+SITE_URL = os.getenv("SITE_URL", "https://link-in-git.github.io/").rstrip("/") + "/"
 ZEN_VERIFY = os.getenv("ZEN_VERIFY_META", "")
 N_ARTICLES = int(os.getenv("N_ARTICLES", "1"))
 DATA_DIR = "data"
-SITE_DIR = "site"
+SITE_DIR = "docs"
 DRAFT_DIR = "drafts"
 
 SCHEDULE = [("Пн", 19), ("Ср", 19), ("Пт", 19), ("Сб", 11), ("Вс", 11), ("Вт", 8), ("Чт", 8)]
