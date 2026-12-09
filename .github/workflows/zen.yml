@@ -19,7 +19,7 @@ jobs:
       CF_API_TOKEN: ${{ secrets.CF_API_TOKEN }}
       ZEN_VERIFY_META: ${{ secrets.ZEN_VERIFY_META }}
       N_ARTICLES: "1"
-      SITE_URL: https://link-in-git.github.io/zen-money/
+      SITE_URL: https://link-in-git.github.io/
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
